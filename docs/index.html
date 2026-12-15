@@ -118,7 +118,8 @@ function pbar(a,pa,h,ph,big){const ca=tc(a,h);return `<div class="${big?"bp":"pb
 function tbl(rs,f){return `<table><tr><th>Player</th><th>Team</th><th>Prob</th><th>Fair odds</th></tr>`+
  rs.map(p=>`<tr><td>${p.name}</td><td>${p.team}</td><td>${(p[f?"pf":"pa"]*100).toFixed(f?2:1)}%</td><td class="od">${od(p[f?"oF":"oA"])}</td></tr>`).join("")+`</table>`;}
 function detail(a,h,r,td){let tabs="";
- if(td&&td.any.length)tabs=`<div class="tabs"><button class="on" data-t="a">Anytime TD</button><button data-t="f">First TD</button></div><div class="tb">${tbl(td.any,0)}</div>`;
+ if(td&&td.any.length)tabs=`<div class="tabs"><button class="on" data-t="a">Anytime TD</button><button data-t="f">First TD (informational)</button></div><div class="tb">${tbl(td.any,0)}</div><div style="font-size:11px;color:var(--dim);margin-top:6px">Fair odds = model price, not a book price. First TD is shown for completeness, not flagged as a play.</div>`;
+ else tabs=`<div style="font-size:12px;color:var(--dim);margin:12px 0">TD board unavailable — player TD source is stale/blocked, so no board is shown rather than stale names.</div>`;
  let injSec="";
  if(r.inj){const sides=[["away",a],["home",h]];let rows="",tot=0;
   sides.forEach(([s,tm],i)=>{const adj=(r.injAdj&&r.injAdj[i])||0;tot+=adj;
@@ -130,7 +131,7 @@ function detail(a,h,r,td){let tabs="";
  if(r.windMph>=15)noteSec+=`<div class="st"><div class="k">🌬️ Wind</div><div class="v" style="font-size:13px">${r.windMph} mph sustained — total shaded -${r.windAdj} pts</div></div>`;
  let book="";
  if(r.book){const b=r.book;
-  book=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">BOOK (DRAFTKINGS) VS MODEL</div>
+  book=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">BOOK (${(b.by||"DraftKings").toUpperCase()}) VS MODEL — fair = model line, book = market line</div>
   <div class="sg2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0">
   <div class="st"><div class="k">Book spread</div><div class="v">${b.spread>0?"+":""}${b.spread.toFixed(1)}</div></div>
   <div class="st"><div class="k">Book total</div><div class="v">${b.total!=null?b.total.toFixed(1):"--"}</div></div>
@@ -147,7 +148,7 @@ function detail(a,h,r,td){let tabs="";
 function wireT(root,td){root.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
  root.querySelectorAll(".tabs button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
  root.querySelector(".tb").innerHTML=tbl(b.dataset.t==="a"?td.any:td.first,b.dataset.t==="f");});}
-async function getW(w){if(!WKC[w])WKC[w]=await(await fetch("data/week"+w+".json?v="+CB)).json();return WKC[w];}
+async function getW(w){if(!WKC[w]){const d=await(await fetch("data/week"+w+".json?v="+CB)).json();WKC[w]=Array.isArray(d)?d:(d.games||[]);}return WKC[w];}
 async function loadWeek(w){
  document.querySelectorAll(".wks button").forEach(b=>b.classList.toggle("on",+b.dataset.w===w));
  const gs=await getW(w),el=$("cards");el.innerHTML="";
@@ -192,7 +193,7 @@ async function loadWeek(w){
  const atsG=dn.filter(g=>g.book&&g.book.spread!=null&&g.as!=null);
  const atsH=atsG.filter(g=>{const e=g.fair_spread+g.book.spread,a=(g.hs-g.as)+g.book.spread;return e!==0&&a!==0&&(e>0)===(a>0);}).length;
  const tally=dn.length?`model ${ht}/${dn.length} SU${atsG.length?` · ${atsH}/${atsG.length} ATS`:""} this week · `:"";
- $("asof").textContent=`Week ${w} · ${tally}data through week ${META.as_of_week}`;
+ $("asof").textContent=`Week ${w} · ${tally}results through week ${META.as_of_week}${META.lines_week?` · lines week ${META.lines_week}`:""}${META.flags_as_of?` · flags as of ${META.flags_as_of.slice(0,10)}`:""}`;
  // week recap banner (for done weeks)
  if(dn.length>0){
   const eg=dn.filter(g=>g.book&&(g.book.flag_spread||g.book.strong_spread));
@@ -204,7 +205,7 @@ async function loadWeek(w){
 (async function(){
  META=await(await fetch("data/meta.json?v="+CB)).json();
  TEAMS=await(await fetch("data/teams.json?v="+CB)).json();
- if(META.backtest)$("btbadge").innerHTML=`Brier ${META.backtest.brier.toFixed(3)} · ${Math.round(META.backtest.accuracy*100)}% SU <span style="opacity:.7">(${META.backtest.games} games)</span>`;
+ if(META.quality)$("btbadge").innerHTML=`Brier ${META.quality.brier.toFixed(3)} · spread MAE ${META.quality.spread_mae} <span style="opacity:.7">(${META.quality.games} games, season-to-date)</span>`;
  const wk=Object.keys(WKC);let weeks=[];
  try{weeks=(await(await fetch("data/weeks.json?v="+CB)).json());}catch(e){}
  if(!weeks.length)weeks=[5];
@@ -213,7 +214,10 @@ async function loadWeek(w){
   b.onclick=()=>loadWeek(w);nav.appendChild(b);});
  const cur=weeks.filter(w=>true);
  let def=weeks[weeks.length-1];
- for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done)){def=w;break;}}
+ // default to the current week WITH book lines; as_of_week stays the
+ // last fully completed week (honest label, not the display week)
+ for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done&&g.book)){def=w;break;}}
+ if(def===weeks[weeks.length-1])for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done)){def=w;break;}}
  Object.keys(TEAMS).sort().forEach(t=>{$("la").appendChild(new Option(t,t));$("lh").appendChild(new Option(t,t));});
  $("la").value="BUF";$("lh").value="LAR";
  $("mx").onclick=()=>$("modal").classList.add("hidden");
@@ -225,18 +229,29 @@ async function loadWeek(w){
  loadWeek(def);
  try{
   const rec=await(await fetch("data/record.json?v="+CB)).json();
-  const tot=(w,l)=>w+l?`${w}-${l} (${Math.round(100*w/(w+l))}%)`:"—";
+  const tot=(w,l,p)=>w+l+(p||0)?`${w}-${l}${p?`-${p}`:""} (${Math.round(100*w/(w+l))}%)`:"—";
   let html=`<div class="sg2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0">
-   <div class="st"><div class="k">Straight-up</div><div class="v">${tot(rec.su_w,rec.su_l)}</div></div>
-   <div class="st"><div class="k">ATS (vs line)</div><div class="v">${tot(rec.ats_w,rec.ats_l)}</div></div>
-   <div class="st"><div class="k">Totals</div><div class="v">${tot(rec.ou_w,rec.ou_l)}</div></div>
-   <div class="st"><div class="k">Flagged edges ATS</div><div class="v">${tot(rec.edges.filter(e=>e.result==="W").length,rec.edges.filter(e=>e.result==="L").length)}</div></div>
+   <div class="st"><div class="k">Straight-up</div><div class="v">${tot(rec.su_w,rec.su_l,rec.su_t)}</div></div>
+   <div class="st"><div class="k">ATS (vs line)</div><div class="v">${tot(rec.ats_w,rec.ats_l,rec.ats_p)}</div></div>
+   <div class="st"><div class="k">Totals (not flagged)</div><div class="v">${tot(rec.ou_w,rec.ou_l,rec.ou_p)}</div></div>
+   <div class="st"><div class="k">Flagged edges ATS</div><div class="v">${tot(rec.edges.filter(e=>e.result==="W").length,rec.edges.filter(e=>e.result==="L").length,rec.edges.filter(e=>e.result==="P").length)}</div></div>
   </div>`;
+  if(rec.excluded_no_line)html+=`<div style="font-size:11px;color:var(--dim)">${rec.excluded_no_line} completed games had no archived book line and are excluded from ATS/O-U.</div>`;
   if(rec.by_week.length)html+=`<table><tr><th>Week</th><th>SU</th><th>ATS</th><th>O/U</th></tr>`+
    rec.by_week.map(w=>`<tr><td>${w.week}</td><td>${w.su}</td><td>${w.ats}</td><td>${w.ou}</td></tr>`).join("")+`</table>`;
-  if(rec.edges.length)html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">FLAGGED EDGES</div><table><tr><th>Game</th><th>Wk</th><th>Pick</th><th>Result</th></tr>`+
-   rec.edges.map(e=>`<tr><td>${e.game}</td><td>${e.week}</td><td>${e.pick}</td><td style="color:${e.result==="W"?"var(--grn)":"var(--red)"};font-weight:700">${e.result}</td></tr>`).join("")+`</table>`;
-  html+=`<div style="font-size:11px;color:var(--dim);margin-top:10px">Walk-forward backtest: Brier ${META.backtest.brier.toFixed(3)} · ${Math.round(META.backtest.accuracy*100)}% SU (${META.backtest.games} games). Edges are model/book disagreements, not guarantees.</div>`;
+  const ag=rec.aggregates;
+  if(ag){
+   html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">FLAGGED EDGES BY EDGE SIZE</div><table><tr><th>Edge (pts)</th><th>W-L-P</th></tr>`+
+    Object.entries(ag.edges_by_size).map(([k,v])=>`<tr><td>${k}</td><td>${v.w}-${v.l}-${v.p}</td></tr>`).join("")+`</table>`;
+   html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">CALIBRATION (model favorite)</div><table><tr><th>Model win%</th><th>Games</th><th>Avg model</th><th>Actual</th></tr>`+
+    Object.entries(ag.calibration).map(([k,v])=>`<tr><td>${k}</td><td>${v.n}</td><td>${v.avg_model_pct}%</td><td>${v.actual_pct}%</td></tr>`).join("")+`</table>`;
+   const mc=ag.model_vs_close_pts;
+   if(mc)html+=`<div style="font-size:11px;color:var(--dim);margin-top:8px">Model vs archived close: flagged games differ by ${mc.flagged_avg} pts on average (n=${mc.flagged_n}); all games ${mc.all_avg} pts (n=${mc.all_n}). Disagreement in points, not price CLV.</div>`;
+  }
+  if(rec.edges.length)html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">FLAGGED EDGES (line from pick's perspective)</div><table><tr><th>Game</th><th>Wk</th><th>Pick</th><th>Line</th><th>Edge</th><th>Result</th></tr>`+
+   rec.edges.map(e=>`<tr><td>${e.game}</td><td>${e.week}</td><td>${e.pick}</td><td>${e.line>0?"+":""}${e.line.toFixed(1)}</td><td>${e.edge_pts!=null?e.edge_pts.toFixed(1):""}</td><td style="color:${e.result==="W"?"var(--grn)":e.result==="P"?"var(--dim)":"var(--red)"};font-weight:700">${e.result}</td></tr>`).join("")+`</table>`;
+  const q=rec.quality||META.quality;
+  html+=`<div style="font-size:11px;color:var(--dim);margin-top:10px">${q?`Season-to-date quality (${q.games} games): Brier ${q.brier.toFixed(3)} · spread MAE ${q.spread_mae} · total MAE ${q.total_mae}. `:""}Edges are model/book disagreements, not guarantees. Totals are not flagged.</div>`;
   $("recordout").innerHTML=html;
  }catch(e){$("recordout").innerHTML=`<div class="spin">Record unavailable.</div>`;}
 })();
