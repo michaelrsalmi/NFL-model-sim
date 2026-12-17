@@ -67,27 +67,34 @@ footer{text-align:center;color:var(--dim);font-size:11px;padding:24px;line-heigh
 <body><div class="wrap">
 <header><div class="brand"><div class="logo">◈</div>
 <div><h1>MODEL SIM</h1><div class="sub"><span class="kp">KEEP POUNDING</span> · <span id="asof"></span></div></div></div>
-<div class="badge"><span class="d"></span>Brier 0.224 · 66% SU <span style="opacity:.7">(62 games)</span></div></header>
+<div class="badge"><span class="d"></span><span id="btbadge">Brier …</span></div></header>
 <div class="wks" id="wks"></div>
+<div id="wkrecap" style="margin:0 20px 14px"></div>
 <div class="grid" id="cards"></div>
+<div class="lab" id="recordlab"><h2>MODEL RECORD <span style="color:var(--dim);font-weight:400">— verified results</span></h2>
+<div id="recordout"><div class="spin">Loading record…</div></div></div>
 <div class="lab"><h2>SIM LAB <span style="color:var(--dim);font-weight:400">— run any matchup live</span></h2>
 <div class="row"><select id="la"></select><span style="color:var(--dim);font-weight:700">@</span><select id="lh"></select>
 <button class="run" id="go">RUN SIM</button></div>
 <div id="lout" style="margin-top:14px"></div></div>
-<footer>Elo (538-style) + opponent-adjusted scoring + nflverse EPA/play → Poisson Monte Carlo (20k sims). Win prob = ⅔ Elo + ⅓ sim.<br>"Fair" spread/total = the model's number · "book" = the DraftKings line · 🚑 = EPA-based injury dock (ESPN feed). Estimates, not guarantees.</footer>
+<footer>Elo (538-style) + opponent-adjusted scoring + nflverse EPA/play → Poisson Monte Carlo (20k sims). Win prob = ⅔ Elo + ⅓ sim.<br>"Fair" spread/total = the model's number · "book" = the DraftKings line · 🚑 = EPA-based injury dock (ESPN feed). Estimates, not guarantees. <span id="pbpnote"></span></footer>
 </div>
 <div class="modal hidden" id="modal"><div class="mc"><button class="x" id="mx">✕</button><div id="mb"></div></div></div>
 <script>
-const C={ARI:"#97233F",ATL:"#A71930",BAL:"#241773",BUF:"#00338D",CAR:"#0085CA",CHI:"#0B162A",CIN:"#FB4F14",CLE:"#E31837",DAL:"#003594",DEN:"#FB4F14",DET:"#0076B6",GB:"#203731",HOU:"#03202F",IND:"#002C5F",JAX:"#006778",KC:"#E31837",LV:"#888888",LAC:"#0080C6",LAR:"#003594",MIA:"#008E97",MIN:"#4F2683",NE:"#002244",NO:"#D3BC8D",NYG:"#0B2265",NYJ:"#125740",PHI:"#004C54",PIT:"#FFB612",SEA:"#002244",SF:"#AA0000",TB:"#D50A0A",TEN:"#0C2340",WAS:"#5A1414"};
+const CB=Date.now();const C={ARI:"#97233F",ATL:"#A71930",BAL:"#241773",BUF:"#00338D",CAR:"#0085CA",CHI:"#0B162A",CIN:"#FB4F14",CLE:"#E31837",DAL:"#003594",DEN:"#FB4F14",DET:"#0076B6",GB:"#203731",HOU:"#03202F",IND:"#002C5F",JAX:"#006778",KC:"#E31837",LV:"#888888",LAC:"#0080C6",LAR:"#003594",MIA:"#008E97",MIN:"#4F2683",NE:"#002244",NO:"#D3BC8D",NYG:"#0B2265",NYJ:"#125740",PHI:"#004C54",PIT:"#FFB612",SEA:"#002244",SF:"#AA0000",TB:"#D50A0A",TEN:"#0C2340",WAS:"#5A1414",WSH:"#5A1414"};
 const $=id=>document.getElementById(id);
 function hx(h){h=h.replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
 function shade(h,amt){const c=hx(h).map(v=>Math.max(0,Math.min(255,Math.round(v+amt))));return'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');}
 // lighten the away side when both teams' colors are near-identical (e.g. BUF/LAR blues)
-function tc(t,o){let c=C[t];if(o&&o!==t){const a=hx(c),b=hx(C[o]);
+function tc(t,o){let c=C[t]||"#888888";if(o&&o!==t&&C[o]){const a=hx(c),b=hx(C[o]);
  const d=Math.sqrt(a.reduce((s,v,i)=>s+(v-b[i])**2,0));if(d<110)c=shade(c,75);}return c;}
 const dot=t=>`<span class="tdot" style="background:${C[t]}"></span>`;
 const dot2=(t,o)=>`<span class="tdot" style="background:${tc(t,o)}"></span>`;
 const pc=p=>(p*100).toFixed(1)+"%", od=o=>o==null?"--":(o<0?""+o:"+"+o);
+// fair_spread is E[home-away] and book.spread is the home handicap: opposite sign
+// conventions. Always render as favored-team + conventional (negative) line.
+const fairLine=(a,h,f)=>f===0?"pick'em":`${f>0?h:a} -${Math.abs(f).toFixed(1)}`;
+const bookLine=(a,h,b)=>b.spread===0?"pick'em":`${(b.fav==="home"||(!b.fav&&b.spread<0))?h:a} -${Math.abs(b.spread).toFixed(1)}`;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let META=null,TEAMS=null;const WKC={};
 function mulberry(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -115,7 +122,8 @@ function pbar(a,pa,h,ph,big){const ca=tc(a,h);return `<div class="${big?"bp":"pb
 function tbl(rs,f){return `<table><tr><th>Player</th><th>Team</th><th>Prob</th><th>Fair odds</th></tr>`+
  rs.map(p=>`<tr><td>${p.name}</td><td>${p.team}</td><td>${(p[f?"pf":"pa"]*100).toFixed(f?2:1)}%</td><td class="od">${od(p[f?"oF":"oA"])}</td></tr>`).join("")+`</table>`;}
 function detail(a,h,r,td){let tabs="";
- if(td&&td.any.length)tabs=`<div class="tabs"><button class="on" data-t="a">Anytime TD</button><button data-t="f">First TD</button></div><div class="tb">${tbl(td.any,0)}</div>`;
+ if(td&&td.any.length)tabs=`<div class="tabs"><button class="on" data-t="a">Anytime TD</button><button data-t="f">First TD (informational)</button></div><div class="tb">${tbl(td.any,0)}</div><div style="font-size:11px;color:var(--dim);margin-top:6px">Fair odds = model price, not a book price. First TD is shown for completeness, not flagged as a play.</div>`;
+ else tabs=`<div style="font-size:12px;color:var(--dim);margin:12px 0">TD board unavailable — player TD source is stale/blocked, so no board is shown rather than stale names.</div>`;
  let injSec="";
  if(r.inj){const sides=[["away",a],["home",h]];let rows="",tot=0;
   sides.forEach(([s,tm],i)=>{const adj=(r.injAdj&&r.injAdj[i])||0;tot+=adj;
@@ -127,76 +135,101 @@ function detail(a,h,r,td){let tabs="";
  if(r.windMph>=15)noteSec+=`<div class="st"><div class="k">🌬️ Wind</div><div class="v" style="font-size:13px">${r.windMph} mph sustained — total shaded -${r.windAdj} pts</div></div>`;
  let book="";
  if(r.book){const b=r.book;
-  book=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">BOOK (DRAFTKINGS) VS MODEL</div>
+  book=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">BOOK (${(b.by||"DraftKings").toUpperCase()}) VS MODEL — fair = model line, book = market line</div>
   <div class="sg2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0">
-  <div class="st"><div class="k">Book spread</div><div class="v">${b.spread>0?"+":""}${b.spread.toFixed(1)}</div></div>
+  <div class="st"><div class="k">Book spread</div><div class="v">${bookLine(a,h,b)}</div></div>
   <div class="st"><div class="k">Book total</div><div class="v">${b.total!=null?b.total.toFixed(1):"--"}</div></div>
-  ${b.flag_spread?`<div class="st" style="border-color:var(--ac2)"><div class="k">Spread edge</div><div class="v" style="color:var(--ac)">${b.edge_spread>0?h:a} ${b.edge_spread>0?"+":""}${b.edge_spread.toFixed(1)}</div></div>`:""}
+  ${b.flag_spread?`<div class="st" style="border-color:var(--ac2)"><div class="k">Spread edge</div><div class="v" style="color:var(--ac)">${b.edge_spread>0?h:a} ${Math.abs(b.edge_spread).toFixed(1)}pts</div></div>`:""}
   ${b.flag_total?`<div class="st" style="border-color:var(--ac2)"><div class="k">Total edge</div><div class="v" style="color:var(--ac)">${b.edge_total>0?"OVER":"UNDER"} ${b.edge_total>0?"+":""}${b.edge_total.toFixed(1)}</div></div>`:""}
   </div>`;}
  return `<h2 style="letter-spacing:2px;margin:0 0 4px">${a} @ ${h}</h2>
- <div class="sc" style="font-size:22px;font-weight:800;text-align:center;margin:8px 0">${a} ${r.pa.toFixed(1)} — ${r.ph.toFixed(1)} ${h}</div>${pbar(a,1-r.pHome,h,r.pHome,1)}
+ <div class="sc" style="font-size:22px;font-weight:800;text-align:center;margin:8px 0">${a} ${Math.round(r.pa)} — ${Math.round(r.ph)} ${h}</div>${pbar(a,1-r.pHome,h,r.pHome,1)}
  <div class="sg2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0">
- <div class="st"><div class="k">Fair spread</div><div class="v">${(r.ph-r.pa)>=0?"+":""}${(r.ph-r.pa).toFixed(1)}</div></div>
+ <div class="st"><div class="k">Fair spread</div><div class="v">${fairLine(a,h,Math.round((r.ph-r.pa)*10)/10)}</div></div>
  <div class="st"><div class="k">Fair total</div><div class="v">${(r.ph+r.pa).toFixed(1)}</div></div>
  <div class="st"><div class="k">${h} win</div><div class="v">${pc(r.pHome)}</div></div>
  <div class="st"><div class="k">${a} win</div><div class="v">${pc(1-r.pHome)}</div></div></div>${injSec}${noteSec}${book}${tabs}`;}
 function wireT(root,td){root.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
  root.querySelectorAll(".tabs button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
  root.querySelector(".tb").innerHTML=tbl(b.dataset.t==="a"?td.any:td.first,b.dataset.t==="f");});}
-async function getW(w){if(!WKC[w])WKC[w]=await(await fetch("data/week"+w+".json")).json();return WKC[w];}
+async function getW(w){if(!WKC[w]){const d=await(await fetch("data/week"+w+".json?v="+CB)).json();WKC[w]=Array.isArray(d)?d:(d.games||[]);}return WKC[w];}
 async function loadWeek(w){
  document.querySelectorAll(".wks button").forEach(b=>b.classList.toggle("on",+b.dataset.w===w));
  const gs=await getW(w),el=$("cards");el.innerHTML="";
  gs.forEach(g=>{const d=document.createElement("div");d.className="card";
   const dt=g.date?new Date(g.date).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";
   let ex="";if(g.done&&g.winner){const hit=(g.winner==="home")==(g.p_home>.5);
-   let extra="";
+   let extra="", primary=null;
    if(g.book&&g.book.spread!=null&&g.as!=null){
     const edgeS=g.fair_spread+g.book.spread, actS=(g.hs-g.as)+g.book.spread;
     const ats=edgeS!==0&&actS!==0?(edgeS>0)===(actS>0):null;
     let ou=null;
     if(g.book.total!=null){const mOver=g.fair_total>g.book.total, aOver=(g.as+g.hs)>g.book.total;
      if(g.fair_total!==g.book.total&&(g.as+g.hs)!==g.book.total)ou=mOver===aOver;}
+    // headline = the betting edge if one was flagged, else straight-up
+    if(ats!==null&&(g.book.flag_spread||g.book.strong_spread))primary=ats;
+    else if(ou!==null&&g.book.flag_total&&ats===null)primary=ou;
+    else primary=hit;
     if(ats!==null)extra+=` <span class="${ats?"hit":"miss"}">ATS ${ats?"✓":"✗"}</span>`;
     if(ou!==null)extra+=` <span class="${ou?"hit":"miss"}">O/U ${ou?"✓":"✗"}</span>`;}
-   ex=`<div class="fin ${hit?"hit":"miss"}">Final ${g.final} — model ${hit?"✓":"✗"}${extra}</div>`;}
+   else primary=hit;
+   ex=`<div class="fin ${primary?"hit":"miss"}">Final ${g.final} — model ${primary?"✓":"✗"}${extra}</div>`;}
   d.innerHTML=`<div class="dt">${dt}${g.done?" · Final":""}</div>
-  <div class="mu"><span class="tm">${dot2(g.away,g.home)} ${g.away}</span><span class="pj">${g.proj_away.toFixed(1)}</span></div>
-  <div class="mu"><span class="tm">${dot(g.home)} ${g.home}</span><span class="pj">${g.proj_home.toFixed(1)}</span></div>
-  ${pbar(g.away,g.p_away,g.home,g.p_home)}
-  <div class="pl"><span>${g.away} ${pc(g.p_away)}</span><span>${pc(g.p_home)} ${g.home}</span></div>
-  <div class="chips"><span class="chip">fair <b>${g.fair_spread>0?"+":""}${g.fair_spread.toFixed(1)}</b></span>
+  <div class="mu"><span class="tm">${dot2(g.away,g.home)} ${g.away}</span><span class="pj">${g.done?g.as:Math.round(g.proj_away)}</span></div>
+  <div class="mu"><span class="tm">${dot(g.home)} ${g.home}</span><span class="pj">${g.done?g.hs:Math.round(g.proj_home)}</span></div>
+  ${g.done?`<div class="pl" style="margin-bottom:6px;opacity:.7"><span>Model had: ${g.away} ${Math.round(g.proj_away)}</span><span>${Math.round(g.proj_home)} ${g.home}</span></div>`:""}
+  <div class="chips"><span class="chip">fair <b>${fairLine(g.away,g.home,g.fair_spread)}</b></span>
   <span class="chip">total <b>${g.fair_total.toFixed(1)}</b></span>
-  ${g.book?`<span class="chip">book <b>${g.book.spread>0?"+":""}${g.book.spread.toFixed(1)}</b></span><span class="chip">o/u <b>${g.book.total!=null?g.book.total.toFixed(1):"--"}</b></span>`:""}
-  ${g.book&&g.book.flag_spread?`<span class="chip edge">EDGE <b>${g.book.edge_spread>0?g.home:g.away} ${g.book.edge_spread>0?"+":""}${g.book.edge_spread.toFixed(1)}</b>${g.book.key_cross&&g.book.key_cross.length?` 🔑${g.book.key_cross.join("/")}`:""}</span>`:""}
+  ${g.book?`<span class="chip">book <b>${bookLine(g.away,g.home,g.book)}</b></span><span class="chip">o/u <b>${g.book.total!=null?g.book.total.toFixed(1):"--"}</b></span>`:""}
+  ${g.book&&g.book.flag_spread?`<span class="chip edge">EDGE <b>${g.book.edge_spread>0?g.home:g.away} ${Math.abs(g.book.edge_spread).toFixed(1)}pts</b>${g.book.key_cross&&g.book.key_cross.length?` 🔑${g.book.key_cross.join("/")}`:""}</span>`:""}
   ${g.book&&g.book.flag_total?`<span class="chip edge">EDGE <b>${g.book.edge_total>0?"OVER":"UNDER"} ${g.book.edge_total>0?"+":""}${g.book.edge_total.toFixed(1)}</b></span>`:""}
   ${(g.inj_adj&&g.inj_adj[0]>=0.5)?`<span class="chip" style="border-color:#ff7b7b;color:#ff9b9b">🚑 ${g.away} -${g.inj_adj[0].toFixed(1)}</span>`:""}${(g.inj_adj&&g.inj_adj[1]>=0.5)?`<span class="chip" style="border-color:#ff7b7b;color:#ff9b9b">🚑 ${g.home} -${g.inj_adj[1].toFixed(1)}</span>`:""}
   ${g.wind_mph>=15?`<span class="chip" style="border-color:#7bc4ff;color:#9bd0ff">🌬️ ${g.wind_mph}mph (-${g.wind_adj} tot)</span>`:""}
   ${g.divisional?`<span class="chip" style="border-color:var(--dim);color:var(--dim)">divisional</span>`:""}
-  ${g.split?`<span class="chip" style="border-color:#ffd47b;color:#ffdb8b" title="Scoring model and win probability disagree — true toss-up">⚖️ split</span>`:""}</div>${ex}`;
+  ${g.split&&!g.done?`<span class="chip" style="border-color:#ffd47b;color:#ffdb8b" title="Scoring model and win probability disagree — true toss-up">⚖️ split</span>`:""}</div>
+  ${!g.done&&g.book&&g.book.flag_spread?`<div style="font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5">Why: Model has ${g.book.edge_spread>0?g.home:g.away} ${Math.abs(g.book.edge_spread).toFixed(1)}pts better than the ${Math.abs(g.book.spread).toFixed(1)}pt line.${g.inj_adj&&(g.inj_adj[0]>=0.5||g.inj_adj[1]>=0.5)?` Injury-adjusted.`:""}${g.wind_mph>=15?` Wind impacts total.`:""}</div>`:""}${ex}`;
   d.onclick=()=>{const td={any:(g.anytime||[]).map(p=>({name:p.name,team:p.team,pa:p.prob,oA:p.odds})),
    first:(g.first_td||[]).map(p=>({name:p.name,team:p.team,pf:p.prob,oF:p.odds}))};
    $("mb").innerHTML=detail(g.away,g.home,{pa:g.proj_away,ph:g.proj_home,pHome:g.p_home,book:g.book,inj:g.injuries,injAdj:g.inj_adj,notes:g.notes,windMph:g.wind_mph,windAdj:g.wind_adj},td);
    wireT($("mb"),td);$("modal").classList.remove("hidden");};
   el.appendChild(d);});
- const dn=gs.filter(g=>g.done&&g.winner),ht=dn.filter(g=>(g.winner==="home")==(g.p_home>.5)).length;
+ const dn=gs.filter(g=>g.done&&g.winner);
+ const suT=dn.filter(g=>g.winner==="tie").length;
+ const ht=dn.filter(g=>g.winner!=="tie"&&(g.winner==="home")==(g.p_home>.5)).length;
+ const suL=dn.length-ht-suT, suRec=`${ht}-${suL}${suT?`-${suT}`:""}`;
+ const atsRes=g=>{const e=g.fair_spread+g.book.spread,a=(g.hs-g.as)+g.book.spread;return a===0?"P":e===0?null:(e>0)===(a>0)?"W":"L";};
  const atsG=dn.filter(g=>g.book&&g.book.spread!=null&&g.as!=null);
- const atsH=atsG.filter(g=>{const e=g.fair_spread+g.book.spread,a=(g.hs-g.as)+g.book.spread;return e!==0&&a!==0&&(e>0)===(a>0);}).length;
- const tally=dn.length?`model ${ht}/${dn.length} SU${atsG.length?` · ${atsH}/${atsG.length} ATS`:""} this week · `:"";
- $("asof").textContent=`Week ${w} · ${tally}data through week ${META.as_of_week}`;}
+ const atsW=atsG.filter(g=>atsRes(g)==="W").length, atsP=atsG.filter(g=>atsRes(g)==="P").length;
+ const atsL=atsG.length-atsW-atsP-atsG.filter(g=>atsRes(g)===null).length;
+ const atsRec=`${atsW}-${atsL}${atsP?`-${atsP}`:""}`;
+ const tally=dn.length?`model ${suRec} SU${atsG.length?` · ${atsRec} ATS`:""} this week · `:"";
+ $("asof").textContent=`Week ${w} · ${tally}results through week ${META.as_of_week}${META.lines_week?` · lines week ${META.lines_week}`:""}${META.flags_as_of?` · flags as of ${META.flags_as_of.slice(0,10)}`:""}${META.pbp_through_week?` · EPA play-by-play through week ${META.pbp_through_week} only`:""}`;
+ // week recap banner (for done weeks); ties/pushes shown, never folded into losses
+ if(dn.length>0){
+  const eg=dn.filter(g=>g.book&&(g.book.flag_spread||g.book.strong_spread));
+  const egW=eg.filter(g=>atsRes(g)==="W").length, egP=eg.filter(g=>atsRes(g)==="P").length, egL=eg.length-egW-egP;
+  const egRec=`${egW}-${egL}${egP?`-${egP}`:""}`;
+  $("wkrecap").innerHTML=`<div class="card" style="cursor:default"><div class="dt">WEEK ${w} RESULTS</div>
+   <div style="font-size:18px;font-weight:800;margin:6px 0">${suRec} SU · ${atsRec} ATS ${eg.length?`· <span style="color:${egW>egL?"var(--grn)":"var(--red)"}">${egRec} on flagged edges (re-grade basis)</span>`:""}</div>
+   <div style="font-size:12px;color:var(--dim)">Shareable: Model went ${suRec} straight-up, ${atsRec} against the spread in Week ${w}.</div></div>`;
+ } else $("wkrecap").innerHTML="";}
 (async function(){
- META=await(await fetch("data/meta.json")).json();
- TEAMS=await(await fetch("data/teams.json")).json();
+ META=await(await fetch("data/meta.json?v="+CB)).json();
+ TEAMS=await(await fetch("data/teams.json?v="+CB)).json();
+ if(META.pbp_through_week)$("pbpnote").textContent=`EPA play-by-play data runs through week ${META.pbp_through_week} only (stale; disclosed, not hidden).`;
+ if(META.quality)$("btbadge").innerHTML=`Brier ${META.quality.brier.toFixed(4)} · spread MAE ${META.quality.spread_mae} <span style="opacity:.7">(${META.quality.games} games, season-to-date)</span>`;
  const wk=Object.keys(WKC);let weeks=[];
- try{weeks=(await(await fetch("data/weeks.json")).json());}catch(e){}
+ try{weeks=(await(await fetch("data/weeks.json?v="+CB)).json());}catch(e){}
  if(!weeks.length)weeks=[5];
  const nav=$("wks");
  weeks.forEach(w=>{const b=document.createElement("button");b.textContent="Week "+w;b.dataset.w=w;
   b.onclick=()=>loadWeek(w);nav.appendChild(b);});
  const cur=weeks.filter(w=>true);
  let def=weeks[weeks.length-1];
- for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done)){def=w;break;}}
+ // default to the current week WITH book lines; as_of_week stays the
+ // last fully completed week (honest label, not the display week)
+ for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done&&g.book)){def=w;break;}}
+ if(def===weeks[weeks.length-1])for(const w of weeks){const gs=await getW(w);if(gs.some(g=>!g.done)){def=w;break;}}
  Object.keys(TEAMS).sort().forEach(t=>{$("la").appendChild(new Option(t,t));$("lh").appendChild(new Option(t,t));});
  $("la").value="BUF";$("lh").value="LAR";
  $("mx").onclick=()=>$("modal").classList.add("hidden");
@@ -206,5 +239,34 @@ async function loadWeek(w){
   setTimeout(()=>{const r=simGame(a,h,20000,Date.now()%100000),td=tdBoard(a,h,r.la,r.lh);
    $("lout").innerHTML=detail(a,h,r,td);wireT($("lout"),td);$("go").disabled=false;},30);};
  loadWeek(def);
+ try{
+  const rec=await(await fetch("data/record.json?v="+CB)).json();
+  const tot=(w,l,p)=>w+l+(p||0)?`${w}-${l}${p?`-${p}`:""} (${Math.round(100*w/(w+l))}%)`:"—";
+  let html=`<div class="sg2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0">
+   <div class="st"><div class="k">Straight-up</div><div class="v">${tot(rec.su_w,rec.su_l,rec.su_t)}</div></div>
+   <div class="st"><div class="k">ATS (vs line)</div><div class="v">${tot(rec.ats_w,rec.ats_l,rec.ats_p)}</div></div>
+   <div class="st"><div class="k">Totals (not flagged)</div><div class="v">${tot(rec.ou_w,rec.ou_l,rec.ou_p)}</div></div>
+   <div class="st"><div class="k">Flagged edges ATS (preview-delivered)</div><div class="v">${rec.edges_preview_delivered?tot(rec.edges_preview_delivered.w,rec.edges_preview_delivered.l,rec.edges_preview_delivered.p):"—"}</div></div>
+   <div class="st"><div class="k">Flagged edges ATS (retroactive re-grade)</div><div class="v">${tot(rec.edges.filter(e=>e.result==="W").length,rec.edges.filter(e=>e.result==="L").length,rec.edges.filter(e=>e.result==="P").length)}</div></div>
+  </div>`;
+  html+=`<div style="font-size:11px;color:var(--dim)">Two flagged-edge records, always labeled: preview-delivered = flags as actually delivered in previews (61-50-1 through Week 14); retroactive re-grade = pre-freeze rows recomputed (62-54-1 through Week 14). Pushes shown.</div>`;
+  if(rec.excluded_no_line)html+=`<div style="font-size:11px;color:var(--dim)">${rec.excluded_no_line} completed games had no archived book line and are excluded from ATS/O-U.</div>`;
+  if(rec.by_week.length)html+=`<table><tr><th>Week</th><th>SU</th><th>ATS</th><th>O/U</th></tr>`+
+   rec.by_week.map(w=>`<tr><td>${w.week}</td><td>${w.su}</td><td>${w.ats}</td><td>${w.ou}</td></tr>`).join("")+`</table>`;
+  const ag=rec.aggregates;
+  if(ag){
+   html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">FLAGGED EDGES BY EDGE SIZE</div><table><tr><th>Edge (pts)</th><th>W-L-P</th></tr>`+
+    Object.entries(ag.edges_by_size).map(([k,v])=>`<tr><td>${k}</td><td>${v.w}-${v.l}-${v.p}</td></tr>`).join("")+`</table>`;
+   html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">CALIBRATION (model favorite)</div><table><tr><th>Model win%</th><th>Games</th><th>Avg model</th><th>Actual</th></tr>`+
+    Object.entries(ag.calibration).map(([k,v])=>`<tr><td>${k}</td><td>${v.n}</td><td>${v.avg_model_pct}%</td><td>${v.actual_pct}%</td></tr>`).join("")+`</table>`;
+   const mc=ag.model_vs_close_pts;
+   if(mc)html+=`<div style="font-size:11px;color:var(--dim);margin-top:8px">Model vs archived close: flagged games differ by ${mc.flagged_avg} pts on average (n=${mc.flagged_n}); all games ${mc.all_avg} pts (n=${mc.all_n}). Disagreement in points, not price CLV.</div>`;
+  }
+  if(rec.edges.length)html+=`<div style="font-size:11px;color:var(--dim);letter-spacing:1px;margin:14px 0 6px">FLAGGED EDGES — RETROACTIVE RE-GRADE (line from pick's perspective)</div><table><tr><th>Game</th><th>Wk</th><th>Pick</th><th>Line</th><th>Edge</th><th>Result</th></tr>`+
+   rec.edges.map(e=>`<tr><td>${e.game}</td><td>${e.week}</td><td>${e.pick}</td><td>${e.line>0?"+":""}${e.line.toFixed(1)}</td><td>${e.edge_pts!=null?e.edge_pts.toFixed(1):""}</td><td style="color:${e.result==="W"?"var(--grn)":e.result==="P"?"var(--dim)":"var(--red)"};font-weight:700">${e.result}</td></tr>`).join("")+`</table>`;
+  const q=rec.quality||META.quality;
+  html+=`<div style="font-size:11px;color:var(--dim);margin-top:10px">${q?`Season-to-date quality (${q.games} games): Brier ${q.brier.toFixed(4)} · spread MAE ${q.spread_mae} · total MAE ${q.total_mae}. `:""}Edges are model/book disagreements, not guarantees. Totals are not flagged.</div>`;
+  $("recordout").innerHTML=html;
+ }catch(e){$("recordout").innerHTML=`<div class="spin">Record unavailable.</div>`;}
 })();
 </script></body></html>

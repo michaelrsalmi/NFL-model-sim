@@ -1,0 +1,19 @@
+{
+ "exported_at": "2026-12-17T12:57:21Z",
+ "completed_through_week": 14,
+ "lines_week": 16,
+ "notes": [
+  "PIT@JAX graded JAX 27-9 Dec 14, 2026; preview flag frozen as delivered (file JAX -6.0 edge 2.4; Dec 10 preview -6.5). Week 14 closed at 15 games, all 15 final/frozen.",
+  "Two flagged-edge records, always label: preview-delivered 61-50-1; record.json retroactive re-grade 62-54-1 (push shown). Week 14 preview flags went 6-2+JAX W; file re-grade had invented ATL/BAL flags and dropped IND/CAR (injuries-off recompute). Export now freezes delivered flags; record.json carries both records (edges_preview_delivered = re-grade + audited offset).",
+  "Week 15 as exported 2026-12-15T12:57:11Z: 16 games, DraftKings lines on all 16, 13 spread flags. Vs Dec 14 preview flags (11): CHI@BUF flag dropped (edge 0.9); JAX@HOU newly flagged JAX (fair -3.3, book HOU -1.5, edge -4.8); DEN@LV newly flagged LV +6.5 (edge 2.0); DET@MIN newly flagged DET +3.5 (edge -2.6). Dec 14 preview snapshots preserved in book_archive preview_flag/history. (Supersedes the 05:43Z flip note.)",
+  "TD boards empty by design: PFR 403, player cache 2026-11-06 (>14d guard). Site shows empty state. td_model verified running; no cross-team names published.",
+  "EPA play-by-play stale through week 5 only; disclosed in meta.json (pbp_through_week=5) and on the site. Totals flags OFF everywhere (season O/U 98-103, not flagged; the old 38% figure retired).",
+  "Public model data only in docs/data (scanned Dec 15: no private betting results in docs/)."
+ ],
+ "week15_flag_flips": [
+  "CHI@BUF: Dec14 flag=BUF edge=2.1 -> Dec15 flag=None edge=0.9 (fair 4.6->3.4, book -2.5)",
+  "JAX@HOU: Dec14 flag=None -> Dec15 flag=JAX edge=-4.8 (fair -3.3, book -1.5)",
+  "DEN@LV: Dec14 flag=None -> Dec15 flag=LV edge=2.0 (fair -4.5, book 6.5)",
+  "DET@MIN: Dec14 flag=None -> Dec15 flag=DET edge=-2.6 (fair 0.9, book -3.5)"
+ ]
+}
