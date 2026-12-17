@@ -182,7 +182,7 @@ def predict(away, home, data, max_week=MAX_DONE_WEEK, sims=20000,
     res = {
         "away": away, "home": home, "sims": n,
         "p_home": p_home, "p_away": 1 - p_home,
-        "p_elo_home": p_elo_home,
+        "p_elo_home": p_elo_home, "p_sim_home": p_sim_home,
         "proj_away": float(sa.mean()), "proj_home": float(sh.mean()),
         "fair_spread": float(sh.mean() - sa.mean()),
         "fair_total": float(sh.mean() + sa.mean()),
@@ -213,6 +213,21 @@ def predict(away, home, data, max_week=MAX_DONE_WEEK, sims=20000,
                 {"name": p["name"], "team": p["team"],
                  "prob": p["p_first"], "odds": p["first_odds"]}
                 for p in first[:8]]
-        except Exception:
+            # Cross-team contamination guard: every TD name must belong
+            # to one of the two teams in this game.
+            bad = [p for p in res["anytime"] + res["first_td"]
+                   if p["team"] not in (away, home)]
+            if bad:
+                print(f"  [warn] TD board {away}@{home}: dropping "
+                      f"{len(bad)} cross-team entries {bad}")
+                res["anytime"] = [p for p in res["anytime"]
+                                  if p["team"] in (away, home)]
+                res["first_td"] = [p for p in res["first_td"]
+                                   if p["team"] in (away, home)]
+            res["td_status"] = ("ok" if res["anytime"]
+                                else "unavailable: player TD source stale/blocked")
+        except Exception as e:
+            print(f"  [warn] TD board {away}@{home} failed: {e}")
             res["anytime"], res["first_td"] = [], []
+            res["td_status"] = f"unavailable: {type(e).__name__}"
     return res

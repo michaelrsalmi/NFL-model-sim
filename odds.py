@@ -18,6 +18,40 @@ def _to_float(x):
         return None
 
 
+_PROVIDER_ALIASES = {"draft kings": "DraftKings", "draftkings": "DraftKings"}
+
+
+def normalize_provider(name):
+    """Canonical book name ('Draft Kings' -> 'DraftKings')."""
+    if not name:
+        return name
+    return _PROVIDER_ALIASES.get(str(name).strip().lower(), str(name).strip())
+
+
+def pick_line(spread_home, pick_is_home):
+    """Line from the pick's perspective (negative = pick favored).
+
+    spread_home is the home handicap (negative = home favored), so an
+    away pick's line is its negation: ATL +3 at CLE (spread_home=-3)
+    must render +3.0, never -3.0.
+    """
+    if spread_home is None:
+        return None
+    return spread_home if pick_is_home else -spread_home
+
+
+def check_pick_line(line, pick_is_home, favorite):
+    """Sanity: pick-line sign must agree with the favorite field.
+
+    Returns True when consistent (or unverifiable: pick'em / no fav).
+    A favorite's line is negative, an underdog's positive.
+    """
+    if line is None or line == 0 or favorite not in ("home", "away"):
+        return True
+    pick_is_fav = (favorite == "home") == bool(pick_is_home)
+    return (line < 0) == pick_is_fav
+
+
 def _parse_moneyline(s):
     """'SEA -145' -> -145 ; returns None if unparseable."""
     if not s:
@@ -88,7 +122,8 @@ def book_lines(week, season=2026):
             "ml_home": _parse_moneyline(o.get("moneyline")),
             "favorite": ("home" if fav_home else
                          "away" if fav_away else None),
-            "provider": (o.get("provider") or {}).get("name", "ESPN"),
+            "provider": normalize_provider(
+                (o.get("provider") or {}).get("name", "ESPN")),
         }
     return out
 

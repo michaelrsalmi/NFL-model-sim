@@ -91,8 +91,10 @@ def slate(week: int = 5):
         out.append(row)
     res = {"week": week, "games": out,
            "as_of_week": MAX_DONE_WEEK,
-           "backtest": {"brier": 0.2198, "accuracy": 0.619, "games": 63,
-                        "note": "walk-forward, 2026 weeks 2-5"}}
+           "backtest_historical": {"brier": 0.2176, "accuracy": 0.603,
+                        "games": 63,
+                        "note": "Oct 17, 2026 walk-forward, weeks 2-5; "
+                                "historical, not current"}}
     SLATE_CACHE[week] = res
     return res
 

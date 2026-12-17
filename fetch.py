@@ -29,7 +29,7 @@ PFR_ABBR = {
     "KC": "kan", "LV": "rai", "LAC": "sdg", "LAR": "ram", "MIA": "mia",
     "MIN": "min", "NE": "nwe", "NO": "nor", "NYG": "nyg", "NYJ": "nyj",
     "PHI": "phi", "PIT": "pit", "SEA": "sea", "SF": "sfo", "TB": "tam",
-    "TEN": "oti", "WAS": "was",
+    "TEN": "oti", "WAS": "was", "WSH": "was",  # ESPN uses WSH
 }
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) nfl-model/1.0"}
@@ -43,11 +43,30 @@ def _get(url, cache_name, max_age_hours=24, refresh=False):
             with open(path, "r", encoding="utf-8") as f:
                 return f.read()
     req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        text = r.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            text = r.read().decode("utf-8", "replace")
+    except Exception as e:
+        # Never let a blocked refresh (e.g. PFR 403) silently empty a
+        # board: fall back to the stale cache and say so. Callers that
+        # need freshness (player_tds) check cache age themselves.
+        if os.path.exists(path):
+            age_h = (time.time() - os.path.getmtime(path)) / 3600
+            print(f"  [warn] fetch failed for {cache_name} ({e}); "
+                  f"using stale cache ({age_h:.0f}h old)")
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        raise
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     return text
+
+
+def cache_age_hours(cache_name):
+    path = os.path.join(CACHE, cache_name)
+    if not os.path.exists(path):
+        return None
+    return (time.time() - os.path.getmtime(path)) / 3600
 
 
 # ---------------------------------------------------------------- ESPN
@@ -245,8 +264,18 @@ def player_tds(espn_abbr, season, refresh=False):
     Column positions (0-based): 1=name, 3=pos, 8=rush TD, 19=rec TD,
     32=total rush+rec TD, 29=touches, 15=targets.
     """
+    # Freshness guard: TD shares from a >14-day-old PFR cache describe a
+    # different roster/role landscape. Publish an empty board (site shows
+    # an empty state) rather than stale names. Dec 15, 2026: PFR returns
+    # 403 and the cache is from Nov 6, so boards are intentionally empty.
+    age_h = cache_age_hours(f"pfr_{PFR_ABBR[espn_abbr]}_{season}.html")
     rows = _rows_text(PFR_ABBR[espn_abbr], season, "rushing_and_receiving",
                       refresh)
+    age_h = cache_age_hours(f"pfr_{PFR_ABBR[espn_abbr]}_{season}.html")
+    if age_h is not None and age_h > 14 * 24:
+        print(f"  [warn] TD data for {espn_abbr} is {age_h / 24:.0f}d old; "
+              f"returning empty board instead of stale shares")
+        return []
     players = []
     for c in rows:
         if len(c) < 33 or not c[0].isdigit():

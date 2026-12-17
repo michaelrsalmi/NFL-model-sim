@@ -47,7 +47,7 @@ TEAM_MAP = {
     "New York Jets": "NYJ", "Philadelphia Eagles": "PHI",
     "Pittsburgh Steelers": "PIT", "San Francisco 49ers": "SF",
     "Seattle Seahawks": "SEA", "Tampa Bay Buccaneers": "TB",
-    "Tennessee Titans": "TEN", "Washington Commanders": "WAS",
+    "Tennessee Titans": "TEN", "Washington Commanders": "WSH",
 }
 
 FULL = {"Out", "Injured Reserve", "Suspension"}
