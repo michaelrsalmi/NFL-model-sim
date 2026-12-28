@@ -1,7 +1,7 @@
 {
- "exported_at": "2026-12-18T12:56:44Z",
- "completed_through_week": 14,
- "lines_week": 16,
+ "exported_at": "2026-12-28T04:27:17Z",
+ "completed_through_week": 15,
+ "lines_week": 17,
  "notes": [
   "PIT@JAX graded JAX 27-9 Dec 14, 2026; preview flag frozen as delivered (file JAX -6.0 edge 2.4; Dec 10 preview -6.5). Week 14 closed at 15 games, all 15 final/frozen.",
   "Two flagged-edge records, always label: preview-delivered 61-50-1; record.json retroactive re-grade 62-54-1 (push shown). Week 14 preview flags went 6-2+JAX W; file re-grade had invented ATL/BAL flags and dropped IND/CAR (injuries-off recompute). Export now freezes delivered flags; record.json carries both records (edges_preview_delivered = re-grade + audited offset).",
